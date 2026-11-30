@@ -35,6 +35,22 @@ def save_events(events: Iterable[str]) -> None:
         path.write_text("\n".join(events) + "\n", encoding="utf-8")
 
 
+def relay_status(endpoint: str) -> str:
+    """Query a relay without sending an approval credential or device key."""
+    try:
+        response = httpx.get(_service_url(endpoint) + "/health", timeout=3, trust_env=False)
+        if response.status_code != 200:
+            return "不可达"
+        health = response.json()
+        if not isinstance(health, dict) or health.get("status") != "ok":
+            return "状态未知"
+    except httpx.HTTPError:
+        return "不可达"
+    except ValueError:
+        return "状态未知"
+    return {"0": "空闲", "1": "占用"}.get(response.headers.get("X-MCP-Live-Occupied", ""), "状态未知")
+
+
 def check_connection(endpoint: str) -> tuple[str, ...]:
     results = ["Node 运行时已找到。" if find_node() else "未找到 Node 运行时。"]
     bundle = getattr(sys, "_MEIPASS", None)

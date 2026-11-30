@@ -1,10 +1,15 @@
 ﻿# Build the portable Windows GUI and console clients with one shared runtime.
 [CmdletBinding()]
-param([string]$StagingRoot)
+param(
+    [string]$StagingRoot,
+    [string]$PythonExecutable,
+    [string]$CodexProRuntime
+)
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
-$python = Join-Path $project '.venv\Scripts\python.exe'
+if (-not $PythonExecutable) { $PythonExecutable = Join-Path $project '.venv\Scripts\python.exe' }
+$python = $PythonExecutable
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
     throw 'Create the project .venv and install the package dependencies first.'
 }
@@ -25,7 +30,10 @@ $oldTemp = $env:TEMP
 $oldTmp = $env:TMP
 $oldCache = $env:PYINSTALLER_CONFIG_DIR
 $oldBuildSource = $env:MCP_LIVE_BUILD_SOURCE
+$oldRuntime = $env:MCP_LIVE_BUILD_CODEXPRO
+if (-not $CodexProRuntime) { $CodexProRuntime = Join-Path $project 'build\codexpro-runtime' }
 $env:MCP_LIVE_BUILD_SOURCE = $project
+$env:MCP_LIVE_BUILD_CODEXPRO = (Resolve-Path -LiteralPath $CodexProRuntime).Path
 $env:TEMP = $temp
 $env:TMP = $temp
 $env:PYINSTALLER_CONFIG_DIR = Join-Path $stage 'cache'
@@ -81,7 +89,7 @@ from local_dev_mcp_bridge.engines import find_node
 
 stage = Path(SPECPATH)
 project = Path(os.environ["MCP_LIVE_BUILD_SOURCE"])
-codexpro = project / "build" / "codexpro-runtime"
+codexpro = Path(os.environ["MCP_LIVE_BUILD_CODEXPRO"])
 if not (codexpro / "dist" / "http.js").is_file() or not (codexpro / "node_modules").is_dir():
     raise RuntimeError("Build the original CodexPro production runtime first.")
 node = Path(find_node())
@@ -139,7 +147,8 @@ MCP Live（Windows x64 便携端）
 
 解压整个压缩包，保留 MCP-Live.exe 和 _internal 目录在一起。
 双击 MCP-Live.exe 打开图形界面，添加要共享的文件夹，选择文件夹权限，输入设备密钥并启动。
-出现「已连接」后，可在已关联的 ChatGPT 账号中选 @MCP Live。
+一号（国内）和二号（日本）通道每隔 5 秒刷新状态。先选通道，再启动共享。已占用时，确认接管会断开原设备。
+出现「已连接」后，在 ChatGPT 选用与当前通道关联的 MCP。
 工作区能力按所选项目权限启动。点击「断开」会停止共享。默认关闭窗口会收进系统托盘，点击托盘图标可重新打开。
 退出程序后，下次启动须重新输入设备密钥。
 固定密钥不会写入便携设置。服务地址和设备名称可在「高级设置」修改。
@@ -164,4 +173,5 @@ finally {
     $env:TMP = $oldTmp
     $env:PYINSTALLER_CONFIG_DIR = $oldCache
     $env:MCP_LIVE_BUILD_SOURCE = $oldBuildSource
+    $env:MCP_LIVE_BUILD_CODEXPRO = $oldRuntime
 }

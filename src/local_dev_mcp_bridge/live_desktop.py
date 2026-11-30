@@ -18,7 +18,13 @@ from typing import TYPE_CHECKING, Literal
 import httpx
 
 from .live_agent import _connection_error, _pairing_code, _service_url, serve_agent
-from .live_diagnostics import check_connection, diagnostic_log_path, load_events, save_events
+from .live_diagnostics import (
+    check_connection,
+    diagnostic_log_path,
+    load_events,
+    relay_status,
+    save_events,
+)
 from .live_profile import load_profile, save_profile
 from .live_protocol import MAX_FOLDERS, folder_alias
 from .models import PermissionMode
@@ -28,6 +34,16 @@ if TYPE_CHECKING:
     from .live_tray import LiveTray
 
 DEFAULT_ENDPOINT = "https://live.shiningsugar.shop"
+_CHANNELS = {
+    "一号通道": DEFAULT_ENDPOINT,
+    "二号通道": "https://151.241.128.253:9443",
+}
+_CUSTOM_CHANNEL = "自定义"
+_CHANNEL_REFRESH_MS = 5000
+
+def _channel_name(endpoint: str) -> str:
+    return next((name for name, url in _CHANNELS.items() if url == endpoint), _CUSTOM_CHANNEL)
+
 _PERMISSION_NAMES: dict[PermissionMode, str] = {
     "read_only": "只读", "workspace": "项目工作区", "system": "完全访问",
 }
@@ -43,6 +59,10 @@ _GREEN = "#17744C"
 _RED = "#AC2B37"
 
 _Notice = tuple[str, str] | tuple[Literal["takeover"], Future[bool]]
+
+
+def _check_channel(name: str, endpoint: str, notices: SimpleQueue[_Notice]) -> None:
+    notices.put((name, relay_status(endpoint)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +155,12 @@ class LiveWindow:
         )
         self.code = tk.StringVar(master=root)
         self.endpoint = tk.StringVar(master=root, value=profile.get("endpoint") or DEFAULT_ENDPOINT)
+        self._channel_endpoint = self.endpoint.get()
+        self.channel_choice = tk.StringVar(master=root, value=_channel_name(self._channel_endpoint))
+        self._channel_labels = {
+            name: tk.StringVar(master=root, value=f"{name} · 检查中") for name in _CHANNELS
+        }
+        self._polling_channels: set[str] = set()
         self.device_name = tk.StringVar(
             master=root, value=profile.get("device_name") or socket.gethostname()
         )
@@ -165,6 +191,7 @@ class LiveWindow:
         self._refresh_key_hint()
         self.browse_button.focus_set()
         root.after(50, self._consume_notices)
+        root.after(0, self._poll_channels)
 
     def _build(self) -> None:
         style = ttk.Style(self.root)
@@ -250,11 +277,23 @@ class LiveWindow:
             command=self._set_selected_permissions, style="Action.TButton",
         )
         self.permission_button.pack(side="left", padx=(8, 0))
-        ttk.Label(form, text="设备密钥", style="Surface.TLabel").grid(row=3, column=0, sticky="w")
+        channels = ttk.Frame(form, style="Surface.TFrame")
+        channels.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 9))
+        ttk.Label(channels, text="中转通道", style="Surface.TLabel").pack(side="left")
+        self.channel_picker = ttk.Combobox(
+            channels, values=(*_CHANNELS, _CUSTOM_CHANNEL),
+            textvariable=self.channel_choice, state="readonly", width=12,
+        )
+        self.channel_picker.pack(side="left", padx=8)
+        self.channel_picker.bind("<<ComboboxSelected>>", self._select_channel)
+        for label in self._channel_labels.values():
+            ttk.Label(channels, textvariable=label, style="Surface.TLabel").pack(side="left", padx=(8, 0))
+
+        ttk.Label(form, text="设备密钥", style="Surface.TLabel").grid(row=4, column=0, sticky="w")
         self.code_entry = ttk.Entry(form, textvariable=self.code, show="•", style="Field.TEntry")
-        self.code_entry.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(5, 4))
+        self.code_entry.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(5, 4))
         ttk.Label(form, textvariable=self.key_hint, style="Surface.TLabel").grid(
-            row=5, column=0, columnspan=2, sticky="w", pady=(0, 7)
+            row=6, column=0, columnspan=2, sticky="w", pady=(0, 7)
         )
 
         self.advanced_button = ttk.Checkbutton(
@@ -264,9 +303,9 @@ class LiveWindow:
             command=self._toggle_advanced,
             style="Advanced.TCheckbutton",
         )
-        self.advanced_button.grid(row=6, column=0, columnspan=2, sticky="w")
+        self.advanced_button.grid(row=7, column=0, columnspan=2, sticky="w")
         self.advanced = ttk.Frame(form, style="Surface.TFrame")
-        self.advanced.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(4, 6))
+        self.advanced.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(4, 6))
         self.advanced.columnconfigure(0, weight=1)
         self.endpoint_entry = self._advanced_field("服务地址", self.endpoint, 0)
         self.name_entry = self._advanced_field("设备名称", self.device_name, 2)
@@ -284,7 +323,8 @@ class LiveWindow:
                 self.advanced, text="关闭窗口时最小化到托盘", variable=self.close_to_tray,
                 command=self._store_profile, style="Advanced.TCheckbutton",
             ).grid(row=6, column=0, sticky="w", pady=(4, 0))
-        self.endpoint_entry.bind("<FocusOut>", lambda _: self._refresh_key_hint())
+        self.endpoint_entry.bind("<FocusOut>", self._sync_channel)
+        self.endpoint_entry.bind("<Return>", self._sync_channel)
         self.advanced.grid_remove()
 
         footer = tk.Frame(page, background=_BACKGROUND, pady=12)
@@ -317,6 +357,38 @@ class LiveWindow:
         )
         note.pack(fill="x")
         page.bind("<Configure>", lambda event: note.configure(wraplength=max(300, event.width - 52)))
+
+    def _select_channel(self, _event: tk.Event) -> None:
+        endpoint = _CHANNELS.get(self.channel_choice.get())
+        if endpoint is None:
+            self.show_advanced.set(True)
+            self._toggle_advanced()
+            self.endpoint_entry.focus_set()
+            return
+        self.endpoint.set(endpoint)
+        self._sync_channel()
+        self._store_profile()
+
+    def _sync_channel(self, _event: tk.Event | None = None) -> None:
+        try:
+            endpoint = _service_url(self.endpoint.get())
+        except ValueError:
+            endpoint = self.endpoint.get().strip()
+        if endpoint != self._channel_endpoint:
+            self._channel_endpoint = endpoint
+            self.code.set("")
+        self.channel_choice.set(_channel_name(endpoint))
+        self._refresh_key_hint()
+
+    def _poll_channels(self) -> None:
+        for name, endpoint in _CHANNELS.items():
+            if name in self._polling_channels:
+                continue
+            self._polling_channels.add(name)
+            threading.Thread(
+                target=_check_channel, args=(name, endpoint, self._notices), daemon=True
+            ).start()
+        self.root.after(_CHANNEL_REFRESH_MS, self._poll_channels)
 
     def _advanced_field(self, label: str, value: tk.StringVar, row: int) -> ttk.Entry:
         ttk.Label(self.advanced, text=label, style="Surface.TLabel").grid(
@@ -605,6 +677,7 @@ class LiveWindow:
         if allow and not self.folders:
             self.remove_button.configure(state="disabled")
         self.permission_picker.configure(state="readonly" if allow else "disabled")
+        self.channel_picker.configure(state="readonly" if allow else "disabled")
         self._selection_changed()
         self.stop_button.configure(state="disabled" if allow else "normal")
 
@@ -623,6 +696,10 @@ class LiveWindow:
                         parent=self.root,
                         default=messagebox.CANCEL,
                     ))
+                continue
+            if kind in self._channel_labels:
+                self._polling_channels.discard(kind)
+                self._channel_labels[kind].set(f"{kind} · {message}")
                 continue
             if kind == "tray_show":
                 self._restore_window()
@@ -649,7 +726,8 @@ class LiveWindow:
                 continue
             if kind == "connected":
                 if not self._stop_request.done():
-                    self._show("已连接", "现在可以在 ChatGPT 里选 @MCP Live。", _GREEN)
+                    channel = self.channel_choice.get()
+                    self._show("已连接", f"已接入{channel}，可以在 ChatGPT 中选用此通道对应的 MCP。", _GREEN)
                 continue
 
             stopped = self._stop_request.done()

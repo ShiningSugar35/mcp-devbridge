@@ -422,7 +422,9 @@ def create_app(
             raise ToolError(str(error)) from None
 
     async def health(_: Request) -> JSONResponse:
-        return _json({"status": "ok"})
+        response = _json({"status": "ok"})
+        response.headers["X-MCP-Live-Occupied"] = "1" if slot.status()["online"] else "0"
+        return response
 
     async def pair(request: Request) -> JSONResponse:
         _require(request, owner_token)

@@ -116,6 +116,10 @@ async def test_same_mcp_session_moves_from_a_to_offline_to_b(live_server, tmp_pa
         assert (await session.initialize()).server_info.name == "mcp-live"
         tools = await session.list_tools()
         assert {"live_status", "live_read"} <= {tool.name for tool in tools.tools}
+        health = await admin.get("/health")
+        assert health.json() == {"status": "ok"}
+        assert health.headers["X-MCP-Live-Occupied"] == "0"
+        assert health.headers["Cache-Control"] == "no-store"
         assert (await invoke(session, "live_status"))[1] == {"online": False}
         assert (await admin.post("/mcp", json={})).status_code == 401
         assert (await admin.post("/mcp", headers=bearer(owner), json={})).status_code == 401
@@ -129,6 +133,9 @@ async def test_same_mcp_session_moves_from_a_to_offline_to_b(live_server, tmp_pa
         agent_a = asyncio.create_task(serve_agent(endpoint, code, "A", a, stop=stop_a))
         try:
             handle_a = await wait_online(session)
+            health = await admin.get("/health")
+            assert health.json() == {"status": "ok"}
+            assert health.headers["X-MCP-Live-Occupied"] == "1"
             error, output, _ = await invoke(
                 session, "live_read", device_handle=handle_a, path="hostname.txt"
             )
@@ -143,6 +150,7 @@ async def test_same_mcp_session_moves_from_a_to_offline_to_b(live_server, tmp_pa
         finally:
             stop_a.set()
             await asyncio.wait_for(agent_a, 12)
+        assert (await admin.get("/health")).headers["X-MCP-Live-Occupied"] == "0"
         assert (await invoke(session, "live_status"))[1] == {"online": False}
         assert (await invoke(session, "live_read", device_handle=handle_a, path="hostname.txt"))[0]
 
