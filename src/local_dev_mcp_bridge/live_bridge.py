@@ -36,6 +36,12 @@ class BridgeWorker:
         self._process: asyncio.subprocess.Process | None = None
         self._client: httpx.AsyncClient | None = None
         self._settings: TemporaryDirectory[str] | None = None
+        self._ready = False
+
+    @property
+    def is_ready(self) -> bool:
+        """Whether the worker passed its health check and is still running."""
+        return self._ready and self._process is not None and self._process.returncode is None
 
     async def start(self) -> None:
         self._settings = TemporaryDirectory(prefix="mcp-live-runtime-")
@@ -84,6 +90,7 @@ class BridgeWorker:
                 try:
                     response = await self._client.get("/health", timeout=0.3)
                     if response.is_success:
+                        self._ready = True
                         return
                 except httpx.TransportError:
                     pass
@@ -122,6 +129,7 @@ class BridgeWorker:
         }
 
     async def close(self) -> None:
+        self._ready = False
         if self._client is not None:
             await self._client.aclose()
             self._client = None

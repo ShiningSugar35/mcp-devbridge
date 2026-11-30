@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import httpx2
@@ -19,10 +20,45 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from local_dev_mcp_bridge.live_agent import serve_agent
+from local_dev_mcp_bridge.live_bridge import BridgeWorker
 from local_dev_mcp_bridge.live_server import DeviceSlot, LiveError
 from local_dev_mcp_bridge.tools import LocalDevTools
 
 _GUI_TEST_KEY = "temporary-gui-fixture-key"
+
+
+@pytest.mark.asyncio
+async def test_bridge_worker_readiness_lifecycle(monkeypatch):
+    proc = Mock(returncode=None)
+    proc.stdin.drain = AsyncMock()
+    proc.stdin.wait_closed = AsyncMock()
+    proc.stdout.readline = AsyncMock(return_value=b'{"port": 12345}\n')
+    proc.stdout.read = AsyncMock(return_value=b"")
+    proc.wait = AsyncMock(return_value=0)
+    spawn = AsyncMock(return_value=proc)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+
+    worker = BridgeWorker({}, {}, "readiness-fixture", windows_enabled=False)
+    client = Mock()
+    client.aclose = AsyncMock()
+    monkeypatch.setattr(httpx, "AsyncClient", Mock(return_value=client))
+
+    async def check_health(*_args, **_kwargs):
+        assert not worker.is_ready
+        return httpx.Response(200)
+
+    client.get = AsyncMock(side_effect=check_health)
+    assert not worker.is_ready
+
+    try:
+        await worker.start()
+        assert worker.is_ready
+        proc.returncode = 1
+        assert not worker.is_ready
+    finally:
+        await worker.close()
+
+    assert not worker.is_ready
 
 
 def bearer(token: str) -> dict[str, str]:
