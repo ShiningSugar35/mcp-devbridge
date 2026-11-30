@@ -37,7 +37,7 @@ docker run -d --name mcp-live --restart unless-stopped \
   mcp-live:release
 ~~~
 
-在 Linux Docker 上使用 host 网络，容器默认仍只绑定回环。若无需下载服务，省略下载目录挂载和 `MCP_LIVE_DOWNLOAD_FILE`。配置后 `/download` 显示大小及 SHA-256，`/download/windows` 跳转到当前 ZIP。版本化 ZIP 地址含 SHA-256，可由 CDN 缓存并支持断点续传。升级请使用新的 ZIP 文件名并重启服务。不要把凭据或源码树挂到下载位置。重建容器时，保留原 OAuth 状态卷，并将 `LOCALDEV_MCP_CONFIG_DIR` 显式设为该卷在容器里的路径。只读根文件系统下，目录配置错误会让 OAuth 初始化或令牌续期返回 HTTP 500。
+在 Linux Docker 上使用 host 网络，容器默认仍只绑定回环。若无需下载服务，省略下载目录挂载和 `MCP_LIVE_DOWNLOAD_FILE`。配置后 `/download` 显示大小及 SHA-256，`/download/windows` 跳转到当前 ZIP。需要同时提供 Linux 版时，将 `MCP_LIVE_LINUX_DOWNLOAD_FILE` 指向下载目录里的客户端 `.tar.gz`，`/download/linux` 即可用。版本化 ZIP 地址含 SHA-256，可由 CDN 缓存并支持断点续传。升级请使用新的 ZIP 文件名并重启服务。不要把凭据或源码树挂到下载位置。重建容器时，保留原 OAuth 状态卷，并将 `LOCALDEV_MCP_CONFIG_DIR` 显式设为该卷在容器里的路径。只读根文件系统下，目录配置错误会让 OAuth 初始化或令牌续期返回 HTTP 500。
 
 ~~~sh
 curl -fsS http://127.0.0.1:8796/health
@@ -61,7 +61,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://live.example.com/token \
 
 ## Linux 无桌面客户端
 
-`MCP-Live-Linux-x64.tar.gz` 面向 Linux x86-64，目标主机需要 Bash 和 Python 3.12。包内包含 Node.js、uv/uvx、CodexPro 和 Python 依赖，无需安装 GUI、额外配置中转或下载运行时。云端中转镜像是单独的服务端资产。
+`MCP-Live-Linux-x64.tar.gz` 面向 Linux x86-64。包内包含 Python 3.12、Node.js、uv/uvx、CodexPro 和 Python 依赖，解压后可用 Bash 启动。若官网配置了 Linux 归档，访问 `/download/linux` 即可下载。Linux 中转镜像用于部署服务端。
 
 解压后以日常 Linux 用户运行：
 
@@ -71,7 +71,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://live.example.com/token \
 
 程序会在终端询问设备密钥或一次性配对码。在非交互环境中，可以用文件权限受限的标准输入提供凭据。使用已有 Live 站点的根地址，项目目录需要事先存在。省略 `--mode workspace` 时保持旧客户端的只读文本共享。工作区模式提供文件读写和开发命令，Shell 继承启动用户的操作系统权限。通过 Ctrl+C 或 SIGTERM 可以结束共享。
 
-源码构建需要 Linux x86-64、Bash、Python 3.12、uv 和 Node.js 22.19.0（包含 npm）。在仓库根目录执行 `bash scripts/build_live_agent_linux.sh`，归档生成在 `dist/`。
+源码构建需要 Linux x86-64、Bash、uv 和 Node.js 22.19.0（包含 npm）。在仓库根目录执行 `bash scripts/build_live_agent_linux.sh`，归档生成在 `dist/`。
 
 ## 升级和回滚
 
