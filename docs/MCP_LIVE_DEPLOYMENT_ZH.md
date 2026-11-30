@@ -59,6 +59,20 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://live.example.com/token \
 
 同一中转同时允许一台电脑共享。另一台电脑用有效接入密钥启动时，如果原电脑仍在线，新版客户端会提示「接管共享」。确认后旧电脑的共享结束，未结束的工具调用可能中断。旧设备身份立即失效，新的 ChatGPT 工具调用须用 `live_status` 确认已切到哪台，再传入新设备身份。若确认期间在线设备换了，旧确认不会断开后来上线的设备。使用该功能需要新版中转和新版发起接管的客户端。
 
+## Linux 无桌面客户端
+
+`MCP-Live-Linux-x64.tar.gz` 面向 Linux x86-64，目标主机需要 Bash 和 Python 3.12。包内包含 Node.js、uv/uvx、CodexPro 和 Python 依赖，无需安装 GUI、额外配置中转或下载运行时。云端中转镜像是单独的服务端资产。
+
+解压后以日常 Linux 用户运行：
+
+~~~sh
+./MCP-Live-Linux-x64/mcp-live https://live.example.com /srv/my-project --mode workspace
+~~~
+
+程序会在终端询问设备密钥或一次性配对码。在非交互环境中，可以用文件权限受限的标准输入提供凭据。使用已有 Live 站点的根地址，项目目录需要事先存在。省略 `--mode workspace` 时保持旧客户端的只读文本共享。工作区模式提供文件读写和开发命令，Shell 继承启动用户的操作系统权限。通过 Ctrl+C 或 SIGTERM 可以结束共享。
+
+源码构建需要 Linux x86-64、Bash、Python 3.12、uv 和 Node.js 22.19.0（包含 npm）。在仓库根目录执行 `bash scripts/build_live_agent_linux.sh`，归档生成在 `dist/`。
+
 ## 升级和回滚
 
 升级前确认当前设备已断开。保留现有 OCI 镜像、设备密钥验证值和 OAuth 存储卷，先用临时凭据及独立端口验证新镜像，再切换公网回源。失败时启动原容器并检查 OAuth 发现、原授权和返回的工具契约。

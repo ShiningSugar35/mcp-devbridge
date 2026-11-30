@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
+import signal
 import socket
 import sys
 from collections.abc import Awaitable, Callable, Mapping
@@ -316,11 +317,37 @@ async def serve_agent(
                 await client.post("/live/disconnect", headers=headers, timeout=2)
 
 
+async def _serve_cli(endpoint: str, credential: str, args: argparse.Namespace) -> None:
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    if sys.platform != "win32":
+        loop.add_signal_handler(signal.SIGTERM, stop.set)
+
+    workspace: Path | Mapping[str, Path] = args.workspace
+    permissions: dict[str, PermissionMode] | None = None
+    if args.mode == "workspace":
+        workspace = {"workspace": args.workspace}
+        permissions = {"workspace": "workspace"}
+
+    try:
+        await serve_agent(
+            endpoint, credential, args.name, workspace, stop=stop, bridge_permissions=permissions,
+            on_connected=lambda: print("MCP Live 已连接。", flush=True),
+        )
+    finally:
+        if sys.platform != "win32":
+            loop.remove_signal_handler(signal.SIGTERM)
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Connect a temporary read-only MCP workspace.")
+    parser = argparse.ArgumentParser(description="Share a workspace through MCP Live without a GUI.")
     parser.add_argument("endpoint", help="MCP Live root address, without /mcp")
     parser.add_argument("workspace", type=Path)
     parser.add_argument("--name", default=socket.gethostname())
+    parser.add_argument(
+        "--mode", choices=("read-only", "workspace"), default="read-only",
+        help="read-only text access or DevBridge workspace tools (default: read-only)",
+    )
     args = parser.parse_args(argv)
     try:
         endpoint = _service_url(args.endpoint)
@@ -328,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
             code = getpass.getpass("Device key or pair code: ").strip()
         else:
             code = sys.stdin.readline(257).strip()
-        asyncio.run(serve_agent(endpoint, _pairing_code(code), args.name, args.workspace))
+        asyncio.run(_serve_cli(endpoint, _pairing_code(code), args))
     except KeyboardInterrupt:
         return 0
     except httpx.HTTPStatusError as error:
