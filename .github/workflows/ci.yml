@@ -56,7 +56,7 @@ jobs:
         shell: powershell
         run: |
           $failed = $false
-          foreach ($path in @("scripts/build.ps1", "scripts/prepare_runtime.ps1", "scripts/live_upgrade.ps1")) {
+          foreach ($path in @("scripts/build.ps1", "scripts/build_live_agent.ps1", "scripts/prepare_runtime.ps1", "scripts/live_upgrade.ps1")) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors) | Out-Null
@@ -74,6 +74,37 @@ jobs:
           foreach ($path in @(".tools/node.exe", ".tools/uv.exe", ".tools/uvx.exe", ".tools/cloudflared.exe")) {
             if (-not (Test-Path -LiteralPath $path)) { throw "missing runtime: $path" }
           }
+
+      - name: CodexPro full smoke on Windows Live releases
+        if: startsWith(github.ref, 'refs/heads/release/mcp-live-v')
+        working-directory: third_party/codexpro
+        run: npm run smoke
+
+      - name: Build and smoke-test the Windows Live release
+        if: startsWith(github.ref, 'refs/heads/release/mcp-live-v')
+        shell: pwsh
+        env:
+          RELEASE_BRANCH: ${{ github.ref_name }}
+        run: |
+          $version = $env:RELEASE_BRANCH.Split('/')[-1].Replace('mcp-live-v', '')
+          .venv/Scripts/python.exe scripts/prepare_codexpro_runtime.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          New-Item -ItemType Directory -Force -Path .ai-bridge | Out-Null
+          ./scripts/build_live_agent.ps1
+          $packages = @(Get-ChildItem -LiteralPath dist -Filter 'MCP-Live-Agent-Windows-*.zip')
+          if ($packages.Count -ne 1) { throw "Expected one Live Windows package" }
+          $asset = Join-Path dist "MCP-Live-v$version-Windows-x64.zip"
+          Move-Item -LiteralPath $packages[0].FullName -Destination $asset
+          .venv/Scripts/python.exe -B scripts/smoke_live_windows.py $asset .ai-bridge
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/heads/release/mcp-live-v')
+        with:
+          name: mcp-live-windows
+          path: dist/MCP-Live-v*-Windows-x64.zip
+          if-no-files-found: error
 
   linux-steamos-test:
     # Build/test on an older glibc than current SteamOS/Arch for better binary portability.
@@ -135,3 +166,26 @@ jobs:
           test -x .tools/linux/cloudflared
           .tools/linux/node --version
           .tools/linux/cloudflared --version
+
+      - name: Build the Linux Live release
+        if: startsWith(github.ref, 'refs/heads/release/mcp-live-v')
+        shell: bash
+        env:
+          RELEASE_BRANCH: ${{ github.ref_name }}
+        run: |
+          version="${RELEASE_BRANCH#release/mcp-live-v}"
+          npm --prefix third_party/codexpro audit --omit=dev --audit-level=high
+          uv lock --check
+          bash -n scripts/build_live_agent_linux.sh
+          bash -n packaging/live-client/mcp-live
+          bash scripts/build_live_agent_linux.sh
+          mv -- dist/MCP-Live-Linux-x64.tar.gz "dist/MCP-Live-v$version-Linux-x64.tar.gz"
+          docker build --tag "mcp-live:v$version" --file packaging/live-server/Dockerfile .
+          docker save "mcp-live:v$version" | gzip -n > "dist/MCP-Live-v$version-Linux-amd64.tar.gz"
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/heads/release/mcp-live-v')
+        with:
+          name: mcp-live-linux
+          path: dist/MCP-Live-v*-Linux-*.tar.gz
+          if-no-files-found: error

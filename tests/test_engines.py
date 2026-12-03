@@ -25,6 +25,8 @@ from local_dev_mcp_bridge.engines import (
     redact_line,
     sanitize_cmd_for_log,
 )
+from local_dev_mcp_bridge.models import ProjectConfig
+from local_dev_mcp_bridge.project_manager import ProjectUnit
 
 
 class TestRedactLine:
@@ -169,6 +171,35 @@ class TestReadiness:
 
 
 class TestManagerErrors:
+    def test_missing_optional_windows_runtime_is_checked_only_on_start(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        discovered: list[str] = []
+        runtime = ""
+
+        def find_runtime() -> str:
+            discovered.append(runtime)
+            return runtime
+
+        monkeypatch.setattr("local_dev_mcp_bridge.engines.find_uvx", find_runtime)
+        monkeypatch.setattr("local_dev_mcp_bridge.engines.port_listening", lambda _port: False)
+        unit = ProjectUnit(ProjectConfig(id="no-uv", root_path=str(tmp_path)), log_dir=tmp_path)
+        unit.windows.stop()
+        assert unit.state is EngineState.IDLE
+        assert discovered == []
+
+        with pytest.raises(SpawnError, match="uv/uvx"):
+            unit.windows.start("t" * 32)
+        assert unit.windows.state is EngineState.ERROR
+        assert discovered == [""]
+
+        runtime = "uvx"
+        spawned: list[list[str]] = []
+        monkeypatch.setattr(unit.windows, "_spawn", lambda cmd, env, secrets, log_file: spawned.append(cmd))
+        unit.windows.start("t" * 32)
+        assert discovered == ["", "uvx"]
+        assert spawned and spawned[0][0] == "uvx"
+
     def test_codex_dist_missing_raises(self, tmp_path: Path) -> None:
         manager = CodexProManager(node_exe="node", dist_dir=tmp_path / "nope")
         with pytest.raises(SpawnError):

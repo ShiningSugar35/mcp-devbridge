@@ -640,9 +640,7 @@ class WindowsBridgeManager(EngineManager):
         port: int = WINDOWS_BRIDGE_PORT,
         timeout_seconds: float = DEFAULT_WINDOWS_START_TIMEOUT_SECONDS,
     ) -> None:
-        super().__init__(uvx_exe or find_uvx(), "Windows-MCP")
-        if not self.executable:
-            raise SpawnError("未找到 uv/uvx 运行组件。正式安装版已内置；请重新安装 MCP DevBridge，源码开发环境可设置 MCPDEVBRIDGE_UVX_EXE 或加入 PATH。")
+        super().__init__(uvx_exe, "Windows-MCP")
         self.log_dir = Path(log_dir or constants.process_log_dir())
         self.port = port
         self.timeout = timeout_seconds
@@ -655,8 +653,13 @@ class WindowsBridgeManager(EngineManager):
             if len(token or "") < 24:
                 self._fail("Windows 桥接令牌长度不足（至少 24 字节）。")
                 raise SpawnError("Windows 桥接令牌长度不足。")
+            executable = self.executable or find_uvx()
+            if not executable:
+                message = "未找到 Windows 控制所需的 uv/uvx 运行组件。请完整解压便携包或重新安装应用。"
+                self._fail(message)
+                raise SpawnError(message)
             cmd = [
-                self.executable,
+                executable,
                 "--from",
                 f"windows-mcp=={WINDOWS_MCP_PINNED_VERSION}",
                 "windows-mcp",

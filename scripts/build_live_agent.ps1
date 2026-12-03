@@ -3,7 +3,8 @@
 param(
     [string]$StagingRoot,
     [string]$PythonExecutable,
-    [string]$CodexProRuntime
+    [string]$CodexProRuntime,
+    [string]$WindowsRuntime
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,9 +32,25 @@ $oldTmp = $env:TMP
 $oldCache = $env:PYINSTALLER_CONFIG_DIR
 $oldBuildSource = $env:MCP_LIVE_BUILD_SOURCE
 $oldRuntime = $env:MCP_LIVE_BUILD_CODEXPRO
+$oldWindowsRuntime = $env:MCP_LIVE_BUILD_WINDOWS_RUNTIME
 if (-not $CodexProRuntime) { $CodexProRuntime = Join-Path $project 'build\codexpro-runtime' }
+if (-not $WindowsRuntime) { $WindowsRuntime = Join-Path $project '.tools' }
+$WindowsRuntime = (Resolve-Path -LiteralPath $WindowsRuntime).Path
+# Astral uv v0.11.25 Windows x64 official archive, verified before packaging.
+$runtimeHashes = @{
+    'uv.exe'  = '274e36788b60cc52494b7d69bb7a69ec4f5e34d2929b1b30b1d225cede70da66'
+    'uvx.exe' = 'd84852eb109dfca3e28e4441f500db1bddd6db9490bcca402dff9420e7137415'
+}
+foreach ($file in $runtimeHashes.Keys) {
+    $runtimeFile = Join-Path $WindowsRuntime $file
+    if (-not (Test-Path -LiteralPath $runtimeFile -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $runtimeFile -Algorithm SHA256).Hash -ne $runtimeHashes[$file]) {
+        throw "Missing or unverified $file. Run scripts/prepare_runtime.ps1 for the pinned Windows runtimes."
+    }
+}
 $env:MCP_LIVE_BUILD_SOURCE = $project
 $env:MCP_LIVE_BUILD_CODEXPRO = (Resolve-Path -LiteralPath $CodexProRuntime).Path
+$env:MCP_LIVE_BUILD_WINDOWS_RUNTIME = $WindowsRuntime
 $env:TEMP = $temp
 $env:TMP = $temp
 $env:PYINSTALLER_CONFIG_DIR = Join-Path $stage 'cache'
@@ -95,8 +112,11 @@ if not (codexpro / "dist" / "http.js").is_file() or not (codexpro / "node_module
 node = Path(find_node())
 if not node.is_file():
     raise RuntimeError("The pinned Windows Node runtime is required.")
+windows_runtime = Path(os.environ["MCP_LIVE_BUILD_WINDOWS_RUNTIME"])
 data = [
     (str(node), "runtime"),
+    (str(windows_runtime / "uv.exe"), "runtime"),
+    (str(windows_runtime / "uvx.exe"), "runtime"),
     (str(codexpro / "package.json"), "third_party/codexpro"),
 ]
 for directory in ("dist", "node_modules"):
@@ -156,7 +176,9 @@ MCP Live（Windows x64 便携端）
 选择「完全访问」并启动共享时，请在本机确认 Windows 管理员授权。断开共享会关闭本次管理员进程。
 首次运行默认勾选 Windows 控制，新加目录默认选择完全访问。已保存的设置仍按原选择读取。
 Windows 控制运行组件准备失败时，文件和项目工具仍可启动，原因会显示在「测试与日志」中。
+便携包自带 uv 和 uvx，无需事先安装。首次启用 Windows 控制时，可能需要联网获取该功能的 Python 依赖。
 '@ | Set-Content -LiteralPath (Join-Path $bundle 'README.txt') -Encoding UTF8
+    Copy-Item -LiteralPath (Join-Path $project 'THIRD_PARTY_LICENSES.md') -Destination $bundle
 
     & $python -B -c "import shutil, sys; shutil.make_archive(sys.argv[1], 'zip', sys.argv[2], sys.argv[3])" `
         $archiveBase $payload $name
@@ -174,4 +196,5 @@ finally {
     $env:PYINSTALLER_CONFIG_DIR = $oldCache
     $env:MCP_LIVE_BUILD_SOURCE = $oldBuildSource
     $env:MCP_LIVE_BUILD_CODEXPRO = $oldRuntime
+    $env:MCP_LIVE_BUILD_WINDOWS_RUNTIME = $oldWindowsRuntime
 }
