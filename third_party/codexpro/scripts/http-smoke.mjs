@@ -213,7 +213,7 @@ function postToolsListWithSession(baseUrl, token, sessionId) {
 }
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'codexpro-http-smoke-'));
-const alternateRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'codexpro-http-alternate-'));
+const alternateRoot = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'codexpro-http-alternate-')));
 await fs.writeFile(path.join(alternateRoot, 'selected.txt'), 'http alternate workspace\n', 'utf8');
 const profileHome = await fs.mkdtemp(path.join(os.tmpdir(), 'codexpro-http-profile-home-'));
 await fs.mkdir(path.join(root, '.codex', 'skills', 'http-smoke-skill'), { recursive: true });
@@ -710,7 +710,9 @@ try {
       if (secondList.structuredContent.selected_workspace_id === alternate.structuredContent.workspace_id) {
         throw new Error(`HTTP workspace selection leaked between client affinities: ${JSON.stringify(secondList.structuredContent)}`);
       }
-      if (!secondList.structuredContent.workspaces.some((workspace) => workspace.root === alternateRoot)) {
+      if (!secondList.structuredContent.workspaces.some((workspace) =>
+        workspace.id === alternate.structuredContent.workspace_id && path.relative(alternateRoot, workspace.root) === ''
+      )) {
         throw new Error(`shared stateless workspace registry lost alternate root: ${JSON.stringify(secondList.structuredContent)}`);
       }
     });
