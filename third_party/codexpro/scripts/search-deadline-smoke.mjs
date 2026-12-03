@@ -12,7 +12,7 @@ const built = (name) => import(pathToFileURL(path.join(root, 'dist', name)).href
 const [{ loadConfig }, { PathGuard, WorkspaceManager }, { searchWorkspace }, analysisApi] = await Promise.all([
   built('config.js'), built('guard.js'), built('searchOps.js'), built('analysis/index.js'),
 ]);
-const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'codexpro-search-deadline-'));
+const tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'codexpro-search-deadline-')));
 const originalStat = fs.stat;
 const originalRead = fs.readFile;
 const originalSpawn = cp.spawn;
@@ -86,7 +86,7 @@ try {
     assert(!delays.includes(15_000), `search-triggered analysis must not restart the legacy15s build timer: ${delays.join(',')}`);
   }
   fs.stat = async (...args) => {
-    if (path.resolve(String(args[0])) === tmp) await delay(650);
+    if (path.relative(tmp, String(args[0])) === '') await delay(650);
     return originalStat(...args);
   };
   const started = performance.now();
