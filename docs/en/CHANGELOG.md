@@ -2,6 +2,13 @@
 
 All dates are local development dates.
 
+## Unreleased — unified main candidate
+
+- Integrate the two development histories while preserving the modern stateless MCP routing, workspace isolation, optional desktop bridge, durable task receipts and native cross-platform release contracts. Do not restore the obsolete embedded agent runtime or private desktop-chat execution.
+- Retain the useful cross-platform descendant cleanup verification and explicit independent fixed-connection guidance from the former master line; test actual child ownership rather than unrelated processes. Run the complete engine smoke suite on Windows as well as Linux.
+- Improve Python source classification for reviewed non-sensitive names and indirect references; retain credential redaction and denial of unknown sensitive literals. Continue independent long-run steps when another step is blocked. Preserve the previous generated production runtime on preparation failure and update audited npm dependencies.
+- This is a source candidate, not a release or installed-version claim. Upgrade-resume regressions and the remaining release acceptance are tracked in the development plan.
+
 ## 0.9.3 (2026-10-20) — Windows control root diagnostics
 
 - Report the owning project root in `windows_backend_status`, distinguishing a registered root from nested workspaces. Disabled-state guidance explains that subdirectories inherit the root's desktop setting and that file/command permissions do not start the optional desktop backend.

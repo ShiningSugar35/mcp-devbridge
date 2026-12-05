@@ -118,7 +118,7 @@ def test_normalize_first_word():
 def test_default_shell_never_wsl():
     shell = default_shell()
     assert shell.kind != "wsl"
-    assert shell.executable, "windows powershell (or pwsh/cmd) must exist on CI"
+    assert shell.executable, "the platform default shell must exist on CI"
 
 
 def test_detect_reports_powershell_family():

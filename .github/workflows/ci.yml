@@ -48,9 +48,9 @@ jobs:
       - name: Unit tests (pytest)
         run: .venv\Scripts\python.exe -m pytest tests/ -q --disable-warnings
 
-      - name: CodexPro async task smoke
+      - name: CodexPro full smoke on Windows
         working-directory: third_party/codexpro
-        run: node scripts/async-task-smoke.mjs
+        run: npm run smoke
 
       - name: Verify PowerShell script syntax
         shell: powershell

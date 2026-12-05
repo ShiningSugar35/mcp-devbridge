@@ -167,7 +167,9 @@ MANUAL_TOPICS: tuple[ManualTopic, ...] = (
         <h3>ChatGPT 怎么用</h3>
         <p>ChatGPT 仍然只连接主 Hub，例如 <code>https://mcp.example.com/mcp</code>，不要给朋友电脑再创建第二个同 URL App。</p>
         <p>之后可以让 AI 依次使用：<b>查看在线设备 → 切换设备 → 查看工作区 → 切换工作区</b>。只有一台设备或只有一个运行中的工作区时会自动选择，减少不必要的询问。</p>
-        <p>朋友使用 Quick Tunnel 时，临时地址变化会通过心跳自动更新到主 Hub，因此 ChatGPT 中的固定 Hub URL 不需要跟着改。</p>""",
+        <p>朋友使用 Quick Tunnel 时，临时地址变化会通过心跳自动更新到主 Hub，因此 ChatGPT 中的固定 Hub URL 不需要跟着改。</p>
+        <h3>独立固定连接</h3>
+        <p>如果两台电脑分别长期使用独立 App，应为每台电脑创建自己的固定域名和独立 Tunnel，不要共用同一个 Tunnel。直接绑定临时 Quick 地址的 App 不会随地址变化自动更新；长期独立连接宜使用固定地址。</p>""",
     ),
     ManualTopic(
         "runtime",
