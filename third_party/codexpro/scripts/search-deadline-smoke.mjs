@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import cp from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -12,7 +13,16 @@ const built = (name) => import(pathToFileURL(path.join(root, 'dist', name)).href
 const [{ loadConfig }, { PathGuard, WorkspaceManager }, { searchWorkspace }, analysisApi] = await Promise.all([
   built('config.js'), built('guard.js'), built('searchOps.js'), built('analysis/index.js'),
 ]);
-const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'codexpro-search-deadline-'));
+const createdRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'codexpro-search-deadline-'));
+let tmp = createdRoot;
+// Reproduce Windows runners that supply a different spelling of the same
+// temp directory than WorkspaceManager's canonical realpath.
+if (process.platform === 'win32') {
+  const alias = path.join(path.dirname(createdRoot), path.basename(createdRoot).toUpperCase());
+  try {
+    if (realpathSync.native(alias) === realpathSync.native(createdRoot)) tmp = alias;
+  } catch { /* Case-sensitive Windows directories keep the original spelling. */ }
+}
 const originalStat = fs.stat;
 const originalRead = fs.readFile;
 const originalSpawn = cp.spawn;
@@ -44,6 +54,8 @@ try {
   config.analysisEnabled = false;
   const guard = new PathGuard(config);
   const workspace = new WorkspaceManager(config).defaultWorkspace();
+  const rootTarget = guard.resolve(workspace, '.').absPath;
+  const isRootStat = (value) => path.relative(rootTarget, String(value)) === '';
 
   // Default search policy is 30s. This observes the real timer without waiting for it.
   {
@@ -86,7 +98,7 @@ try {
     assert(!delays.includes(15_000), `search-triggered analysis must not restart the legacy15s build timer: ${delays.join(',')}`);
   }
   fs.stat = async (...args) => {
-    if (path.resolve(String(args[0])) === tmp) await delay(650);
+    if (isRootStat(args[0])) await delay(650);
     return originalStat(...args);
   };
   const started = performance.now();
@@ -122,7 +134,7 @@ try {
     let release;
     const held = new Promise((resolve) => { release = resolve; });
     fs.stat = async (...args) => {
-      if (path.resolve(String(args[0])) === tmp) await held;
+      if (isRootStat(args[0])) await held;
       return originalStat(...args);
     };
     const pending = Array.from({ length: 8 }, () => searchWorkspace(config, guard, workspace, { query: 'needle', timeoutMs: 400 }));
@@ -154,5 +166,5 @@ try {
   cp.spawn = originalSpawn;
   syncBuiltinESMExports();
   if (rgPid) { try { process.kill(rgPid); } catch {} }
-  await fs.rm(tmp, { recursive: true, force: true });
+  await fs.rm(createdRoot, { recursive: true, force: true });
 }
