@@ -3467,15 +3467,28 @@ class MainWindow(QMainWindow):
             request_file.unlink(missing_ok=True)
             return
         request_file.unlink(missing_ok=True)
-        raw_project_roots = payload.get("project_roots") or []
-        project_roots = (
-            [str(item).strip() for item in raw_project_roots if str(item).strip()]
-            if isinstance(raw_project_roots, list)
-            else []
-        )
-        legacy_root = str(payload.get("project_root") or "").strip()
-        if legacy_root and legacy_root not in project_roots:
-            project_roots.append(legacy_root)
+        if not isinstance(payload, dict):
+            return
+
+        if "project_roots" in payload:
+            raw_project_roots = payload["project_roots"]
+            project_roots = (
+                [
+                    item.strip()
+                    for item in raw_project_roots
+                    if isinstance(item, str) and item.strip()
+                ]
+                if isinstance(raw_project_roots, list)
+                else []
+            )
+        else:
+            legacy_root = payload.get("project_root")
+            project_roots = (
+                [legacy_root.strip()]
+                if isinstance(legacy_root, str)
+                and legacy_root.strip()
+                else []
+            )
         targets: list[ProjectConfig] = []
         seen: set[str] = set()
         for root in project_roots:
