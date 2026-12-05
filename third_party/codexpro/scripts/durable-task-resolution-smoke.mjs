@@ -23,6 +23,9 @@ const store = new LongRunStore(".ai-bridge", guard);
 const tasks = new BashTaskManager(undefined, 4);
 const startedTasks = [];
 const callbackCounts = new Map();
+const callbackSuccessCounts = new Map();
+const callbackFailureCounts = new Map();
+let postCommitFailureInjected = false;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -77,8 +80,20 @@ function terminalResolver(runId) {
         `exitCode=${snapshot.exitCode ?? "null"}; signal=${snapshot.signal ?? "null"}; ` +
         `finishedAt=${snapshot.finishedAt ?? "unknown"}.`,
     };
-    await store.update(workspace, runId, resolutionUpdate);
-    await store.update(workspace, runId, resolutionUpdate);
+    try {
+      await store.update(workspace, runId, resolutionUpdate);
+      // A committed receipt can be followed by a transient callback failure.
+      // Retrying the identical receipt must be idempotent.
+      if (snapshot.taskId === "task-durable-failed" && !postCommitFailureInjected) {
+        postCommitFailureInjected = true;
+        throw new Error("injected post-commit transient callback failure");
+      }
+      await store.update(workspace, runId, resolutionUpdate);
+      callbackSuccessCounts.set(snapshot.taskId, (callbackSuccessCounts.get(snapshot.taskId) ?? 0) + 1);
+    } catch (error) {
+      callbackFailureCounts.set(snapshot.taskId, (callbackFailureCounts.get(snapshot.taskId) ?? 0) + 1);
+      throw error;
+    }
   };
 }
 
@@ -117,14 +132,35 @@ try {
   tasks.cancel(workspace, cancelledId);
   await waitForResolution(run.runId, cancelledId, "cancelled");
 
-  // Observation calls after terminal completion must not append duplicate durable resolutions.
-  tasks.get(workspace, completedId);
-  await tasks.wait(workspace, completedId, 100);
+  // A durable write is not proof that its callback has finished.
+  // A post-commit error can retry, but only one successful callback and
+  // one durable resolution are allowed.
+  const settledCounts = new Map();
+  for (const id of [completedId, failedId, cancelledId]) {
+    const settled = await waitForTaskDurableState(tasks, id, "persisted");
+    const attempts = callbackCounts.get(id);
+    assert.equal(settled.durableResolutionAttempts, attempts);
+    assert.ok(attempts >= 1 && attempts <= 5);
+    assert.equal(callbackSuccessCounts.get(id), 1);
+    assert.equal(callbackFailureCounts.get(id) ?? 0, attempts - 1);
+    assert.equal(settled.durableResolutionError, undefined);
+    settledCounts.set(id, attempts);
+  }
+  assert.ok(settledCounts.get(failedId) >= 2, "the injected post-commit failure must retry");
+  const beforeObservation = await store.read(workspace, run.runId);
+  for (const id of [completedId, failedId, cancelledId]) {
+    assert.equal(beforeObservation.checkpoints.filter((entry) =>
+      entry.taskId === id && entry.message.startsWith(`Resolved task ${id} as `)).length, 1);
+    tasks.get(workspace, id);
+    await tasks.wait(workspace, id, 100);
+  }
   tasks.list(workspace);
   await sleep(100);
-  assert.equal(callbackCounts.get(completedId), 1);
-  assert.equal(callbackCounts.get(failedId), 1);
-  assert.equal(callbackCounts.get(cancelledId), 1);
+  assert.deepEqual(callbackCounts, settledCounts);
+  const afterObservation = await store.read(workspace, run.runId);
+  assert.equal(afterObservation.workRevision, beforeObservation.workRevision);
+  assert.deepEqual(afterObservation.taskResolutions, beforeObservation.taskResolutions);
+  assert.deepEqual(afterObservation.checkpoints, beforeObservation.checkpoints);
 
   if (process.platform === "win32") {
     for (let index = 0; index < 5; index += 1) {
