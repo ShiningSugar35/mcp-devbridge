@@ -30,7 +30,7 @@ jobs:
         run: uv venv --python 3.12
 
       - name: Install Python dependencies
-        run: uv pip install -p .venv -e ".[dev,package]"
+        run: uv sync --locked --extra dev --extra package
 
       - name: Build CodexPro engine
         working-directory: third_party/codexpro
@@ -105,7 +105,7 @@ jobs:
       - name: Setup Linux venv
         run: |
           uv venv --python 3.12
-          uv pip install -p .venv -e ".[dev,package]"
+          uv sync --locked --extra dev --extra package
 
       - name: Build CodexPro engine
         working-directory: third_party/codexpro
