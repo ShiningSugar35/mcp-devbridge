@@ -789,6 +789,16 @@ export function summarizeLongRun(state: LongRunState, taskObservations: LongRunT
   const done = state.steps.filter((step) => step.status === "done").length;
   const latestReview = state.reviews.at(-1);
   const hasBlockedStep = state.steps.some((step) => step.status === "blocked");
+  const hasUnfinishedStep = state.steps.some((step) => step.status === "pending" || step.status === "in_progress");
+  const hasActiveTask = taskObservations.some((task) => task.status === "running" || task.status === "cancelling");
+  const hasUnknownTask = taskObservations.some((task) => task.status === "unknown");
+  const isTerminal = state.status === "completed" || state.status === "failed" || state.status === "cancelled";
+  const isPaused = state.continuation?.paused === true;
+  // A local failure does not decide whether other plan steps can progress.
+  // This is advisory only; the caller still respects dependencies and must
+  // reconcile unknown effects before retrying a mutation.
+  const canContinue = !isTerminal && !isPaused &&
+    (hasUnfinishedStep || hasActiveTask || state.status === "reviewing");
   const compactTaskObservations = compactLongRunTaskObservations(taskObservations);
   const taskResolutionEntries = Object.entries(state.taskResolutions);
   const taskResolutionTail = Object.fromEntries(
@@ -841,12 +851,12 @@ export function summarizeLongRun(state: LongRunState, taskObservations: LongRunT
     completion: state.completion
       ? { ...state.completion, summary: compactLongRunText(state.completion.summary, 1_200) }
       : null,
-    next_poll_after_seconds: taskObservations.some((task) => task.status === "running" || task.status === "cancelling") ? 30 : 0,
+    next_poll_after_seconds: hasActiveTask ? 30 : 0,
     autonomous_continuation: {
-      recommended: state.status === "working" && !hasBlockedStep,
-      user_reply_required: hasBlockedStep ? null : false,
+      recommended: canContinue,
+      user_reply_required: !isTerminal && !canContinue && (isPaused || hasBlockedStep || hasUnknownTask) ? null : false,
       progress_update_after_seconds: 60
     },
-    poll_guidance: "Keep each wait_task/get_task request bounded, but continue autonomously in the same assistant turn while the user goal is still actionable. The user does not need to say continue merely because attached background work is running. After a real reconnect, recover with long_run_status from the durable JSON."
+    poll_guidance: "Keep each wait_task/get_task request bounded. Continue independent actionable steps when another step is blocked, respecting actual dependencies and authorization. Observe running tasks; reconcile unknown effects before retrying mutations. After reconnect, recover with long_run_status. Terminal and paused runs do not authorize further execution."
   };
 }

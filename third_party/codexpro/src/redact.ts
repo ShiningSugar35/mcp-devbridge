@@ -7,7 +7,17 @@ const CODEXPRO_TOKEN_ASSIGNMENT_PATTERN = /\b(codexpro_token\s*=\s*)(?:"[^"\r\n]
 const CODEXPRO_TOKEN_FIELD_PATTERN = /(["']?codexpro_token["']?\s*:\s*)(?:"[^"\r\n]{8,512}"|'[^'\r\n]{8,512}'|`[^`\r\n]{8,512}`|[A-Za-z0-9_./+=-]{8,512})/gi;
 const SECRET_ASSIGNMENT_PATTERN = /\b[A-Za-z0-9_]{0,64}(?:API[_-]?KEY|TOKEN|SECRET|PASSWORD|PRIVATE[_-]?KEY)[A-Za-z0-9_]{0,64}\s*=\s*(?:"[^"\r\n]{12,512}"|'[^'\r\n]{12,512}'|`[^`\r\n]{12,512}`|[A-Za-z0-9_./+=-]{20,512})/gi;
 const SECRET_FIELD_PATTERN = /(["']?[A-Za-z0-9_]{0,64}(?:API[_-]?KEY|TOKEN|SECRET|PASSWORD|PRIVATE[_-]?KEY)[A-Za-z0-9_]{0,64}["']?\s*:\s*)(?:"[^"\r\n]{12,512}"|'[^'\r\n]{12,512}'|`[^`\r\n]{12,512}`|[A-Za-z0-9_./+=-]{20,512})/gi;
-const SECRET_PATTERNS = [OPENAI_SECRET_PATTERN, COMMON_TOKEN_PATTERN, BEARER_TOKEN_PATTERN, CLI_TOKEN_PATTERN, QUERY_TOKEN_PATTERN, CODEXPRO_TOKEN_ASSIGNMENT_PATTERN, CODEXPRO_TOKEN_FIELD_PATTERN, SECRET_ASSIGNMENT_PATTERN, SECRET_FIELD_PATTERN];
+const SECRET_RULES = [
+  ["provider-openai", OPENAI_SECRET_PATTERN],
+  ["provider-common", COMMON_TOKEN_PATTERN],
+  ["authorization-header", BEARER_TOKEN_PATTERN],
+  ["command-option", CLI_TOKEN_PATTERN],
+  ["url-parameter", QUERY_TOKEN_PATTERN],
+  ["bridge-assignment", CODEXPRO_TOKEN_ASSIGNMENT_PATTERN],
+  ["bridge-field", CODEXPRO_TOKEN_FIELD_PATTERN],
+  ["generic-assignment", SECRET_ASSIGNMENT_PATTERN],
+  ["generic-field", SECRET_FIELD_PATTERN]
+] as const;
 
 // SQLite UPSERT uses excluded.<column> to reference a column, not to embed a secret.
 function isSqlExcludedColumnReference(assignment: string): boolean {
@@ -18,16 +28,35 @@ function isSqlExcludedColumnReference(assignment: string): boolean {
   return rhs !== null && lhs === rhs[1].toLowerCase();
 }
 
-export function hasSecretValue(text: string): boolean {
-  for (const pattern of SECRET_PATTERNS) {
-    pattern.lastIndex = 0;
+export type SecretFinding = {
+  rule: string;
+  line: number;
+};
+
+export type LocatedSecretFinding = SecretFinding & { from: number; to: number };
+
+// Return only rule and source location, never the matched text or value.
+export function* locateSecretFindings(text: string): Generator<LocatedSecretFinding> {
+  for (const [rule, rulePattern] of SECRET_RULES) {
+    const pattern = new RegExp(rulePattern);
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(text)) !== null) {
-      if (pattern === SECRET_ASSIGNMENT_PATTERN && isSqlExcludedColumnReference(match[0])) continue;
-      if (!isPlaceholderSecret(match[0])) return true;
+      if (rulePattern === SECRET_ASSIGNMENT_PATTERN && isSqlExcludedColumnReference(match[0])) continue;
+      if (!isPlaceholderSecret(match[0])) {
+        yield { rule, line: text.slice(0, match.index).split(/\r\n|\n|\r/).length, from: match.index, to: match.index + match[0].length };
+      }
     }
   }
-  return false;
+}
+
+export function firstSecretFinding(text: string): SecretFinding | undefined {
+  const item = locateSecretFindings(text).next();
+  if (item.done) return undefined;
+  return { rule: item.value.rule, line: item.value.line };
+}
+
+export function hasSecretValue(text: string): boolean {
+  return firstSecretFinding(text) !== undefined;
 }
 
 export function redactSensitiveText(text: string): string {
