@@ -60,6 +60,10 @@ These executables are bundled privately for MCP DevBridge and are not installed 
 |---|---|---|
 | @esbuild/win32-x64 | 0.28.1 | MIT |
 | @hono/node-server | 2.0.12 | MIT |
+| @lezer/common | 1.5.7 | MIT |
+| @lezer/highlight | 1.2.5 | MIT |
+| @lezer/lr | 1.4.13 | MIT |
+| @lezer/python | 1.1.19 | MIT |
 | @modelcontextprotocol/sdk | 1.30.0 | MIT |
 | @types/body-parser | 1.19.6 | MIT |
 | @types/connect | 3.4.38 | MIT |

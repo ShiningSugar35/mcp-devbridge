@@ -39,11 +39,17 @@ export type LocatedSecretFinding = SecretFinding & { from: number; to: number };
 export function* locateSecretFindings(text: string): Generator<LocatedSecretFinding> {
   for (const [rule, rulePattern] of SECRET_RULES) {
     const pattern = new RegExp(rulePattern);
+    let countedUntil = 0;
+    let line = 1;
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(text)) !== null) {
       if (rulePattern === SECRET_ASSIGNMENT_PATTERN && isSqlExcludedColumnReference(match[0])) continue;
       if (!isPlaceholderSecret(match[0])) {
-        yield { rule, line: text.slice(0, match.index).split(/\r\n|\n|\r/).length, from: match.index, to: match.index + match[0].length };
+        for (; countedUntil < match.index; countedUntil += 1) {
+          const ch = text.charCodeAt(countedUntil);
+          if (ch === 10 || (ch === 13 && text.charCodeAt(countedUntil + 1) !== 10)) line += 1;
+        }
+        yield { rule, line, from: match.index, to: match.index + match[0].length };
       }
     }
   }

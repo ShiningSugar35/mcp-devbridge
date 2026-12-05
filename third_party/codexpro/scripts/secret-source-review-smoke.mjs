@@ -11,15 +11,15 @@ assert.equal(report.syntaxValid, true);
 assert.equal(report.truncated, false);
 assert(report.findings.some(item => item.classification === 'indirect_reference'));
 assert(report.findings.some(item => item.classification === 'control_flow'));
-assert(report.findings.some(item => item.classification === 'literal_requires_review'));
+assert(report.findings.filter(item => item.classification === 'reviewed_identifier').length >= 2);
 assert(report.findings.every(item => Object.keys(item).sort().join(',') === 'classification,line,rule'));
 
-// The analysis is metadata for review. It does not change admission or redaction.
+// General text admission and output redaction remain independent of source semantics.
 const sample = randomBytes(24).toString('hex');
 const literal = JSON.stringify({ api_key: sample });
 const literalReport = reviewPythonFindings(literal);
 assert(literalReport.findings.length > 0);
-assert(literalReport.findings.every(item => item.classification !== 'control_flow' && item.classification !== 'indirect_reference'));
+assert(literalReport.findings.every(item => !['control_flow', 'indirect_reference', 'reviewed_identifier'].includes(item.classification)));
 assert(!JSON.stringify(literalReport).includes(sample));
 assert(hasSecretValue(literal));
 assert(hasSecretValue(literal + ' # pragma: allowlist secret'));

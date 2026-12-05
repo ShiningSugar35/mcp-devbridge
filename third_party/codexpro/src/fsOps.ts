@@ -6,7 +6,8 @@ import { minimatch } from "minimatch";
 import type { CodexProConfig } from "./config.js";
 import type { Workspace } from "./guard.js";
 import { CodexProError, displayPath, normalizeRelPath, PathGuard } from "./guard.js";
-import { firstSecretFinding, redactSensitiveText } from "./redact.js";
+import { redactSensitiveText } from "./redact.js";
+import { firstSourceSecretFinding } from "./sourceSecretPolicy.js";
 
 export interface TreeOptions {
   path?: string;
@@ -410,7 +411,7 @@ export async function writeTextFile(
   if (contentBytes > config.maxWriteBytes) {
     throw new CodexProError(`Write content is too large (${contentBytes} bytes). Limit: ${config.maxWriteBytes} bytes.`);
   }
-  const finding = firstSecretFinding(content);
+  const finding = firstSourceSecretFinding(content, resolved.absPath);
   if (finding) {
     throw new CodexProError(`Secret-looking content is blocked from write. Rule: ${finding.rule}; line: ${finding.line}. Review the source locally.`);
   }
@@ -489,7 +490,7 @@ export async function editTextFile(
     if (afterBytes > config.maxWriteBytes) {
       throw new CodexProError(`Edited file would be too large (${afterBytes} bytes). Limit: ${config.maxWriteBytes} bytes.`);
     }
-    const finding = firstSecretFinding(after);
+    const finding = firstSourceSecretFinding(after, resolved.absPath);
     if (finding) {
       throw new CodexProError(`Secret-looking content is blocked from edit. Rule: ${finding.rule}; line: ${finding.line}. Review the source locally.`);
     }
