@@ -30,17 +30,21 @@ let rgMode = false;
 let commandDelayMs = 0;
 let rgPid;
 let rgArgs;
-const fakeMatch = JSON.stringify({ type: 'match', data: {
-  path: { text: path.join(tmp, 'a-first.txt') }, line_number: 1, lines: { text: 'needle\n' },
-} });
+let rgClosed;
 cp.spawn = (name, args, options) => {
   if (name === 'where' || name === '/bin/sh') {
     return originalSpawn(process.execPath, ['-e', `setTimeout(()=>process.exit(${rgMode ? 0 : 1}), ${commandDelayMs})`], options);
   }
   if (name === 'rg') {
     rgArgs = args;
+    // Match real rg: output paths are based on the actual scan target.
+    const fakeMatch = JSON.stringify({ type: 'match', data: {
+      path: { text: path.join(args.at(-1), 'a-first.txt') },
+      line_number: 1, lines: { text: 'needle\n' },
+    } });
     const child = originalSpawn(process.execPath, ['-e', `console.log(${JSON.stringify(fakeMatch)}); setInterval(()=>{},1000)`], options);
     rgPid = child.pid;
+    rgClosed = new Promise((resolve) => child.once('close', resolve));
     return child;
   }
   return originalSpawn(name, args, options);
@@ -152,11 +156,19 @@ try {
     cancel.abort();
     await assert.rejects(searchWorkspace(config, guard, workspace, { query: 'needle', signal: cancel.signal }), /abort|cancel/i);
     rgMode = true;
-    const rg = await searchWorkspace(config, guard, workspace, { query: 'needle', regex: true, timeoutMs: 500 });
+    // Allow cold-process startup on loaded runners; production deadline is unchanged.
+    const rg = await searchWorkspace(config, guard, workspace, { query: 'needle', regex: true, timeoutMs: 2000 });
     assert(rg.truncated && rg.used === 'ripgrep');
-    assert.equal(rg.matches.length, 1);
+    assert(rg.warnings?.some((w) => /deadline|budget/i.test(w)));
+    assert.deepEqual(rg.matches.map((m) => m.path), ['a-first.txt']);
     assert(rgArgs.includes('-e') && rgArgs.includes('needle'));
-    await delay(200);
+    assert(rgClosed, 'the real test child must have started');
+    let closeTimer;
+    try {
+      await Promise.race([rgClosed, new Promise((_, reject) => {
+        closeTimer = setTimeout(() => reject(new Error('rg child did not close after deadline')), 2000);
+      })]);
+    } finally { clearTimeout(closeTimer); }
     assert.throws(() => process.kill(rgPid, 0), /ESRCH|not found/i);
   }
   console.log('Search deadline, partial results, capacity, cancellation and child cleanup smoke passed.');
