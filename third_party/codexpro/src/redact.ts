@@ -79,9 +79,11 @@ export function redactSensitiveText(text: string): string {
 }
 
 export function redactStructured<T>(value: T, depth = 0): T {
-  if (depth > 8) return value;
   if (typeof value === "string") return redactSensitiveText(value) as T;
   if (!value || typeof value !== "object") return value;
+  // Preserve ordinary JSON nesting. Never return an unexamined subtree
+  // at the traversal limit (including cyclic or pathological inputs).
+  if (depth >= 64) return "[STRUCTURED_DEPTH_LIMIT]" as T;
   if (Array.isArray(value)) return value.map((item) => redactStructured(item, depth + 1)) as T;
 
   const out: Record<string, unknown> = {};

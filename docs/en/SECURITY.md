@@ -107,6 +107,8 @@ Device selection and active-root routing are separate boundaries: selecting a re
 
 ## Audit and logging
 
+The 0.9.6 maintenance candidate preserves existing path and content admission and separates denial diagnostics from permission decisions. Structured result projection keeps ordinary nested JSON intact while safely bounding pathological nesting. Output protection is independent of source admission. A remote caller cannot approve its own exception to protected-path or credential policies. General public-template admission changes require separately reviewed product maintenance and positive and negative security regressions.
+
 Gateway audit is on the real public `tools/call` path. Sensitive arguments such as command/content/patch values and recognized secret-like keys are redacted before persistence or display. Diagnostic and process logs must avoid printing credentials, tokens, or raw authorization headers.
 
 ## Installer and update security

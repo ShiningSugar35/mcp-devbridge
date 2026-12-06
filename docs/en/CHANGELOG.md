@@ -2,12 +2,16 @@
 
 All dates are local development dates.
 
-## Unreleased — unified main candidate
+## 0.9.6 — maintenance candidate
 
 - Integrate the two development histories while preserving the modern stateless MCP routing, workspace isolation, optional desktop bridge, durable task receipts and native cross-platform release contracts. Do not restore the obsolete embedded agent runtime or private desktop-chat execution.
 - Retain the useful cross-platform descendant cleanup verification and explicit independent fixed-connection guidance from the former master line; test actual child ownership rather than unrelated processes. Run the complete engine smoke suite on Windows as well as Linux.
 - Improve Python source classification for reviewed non-sensitive names and indirect references; retain credential redaction and denial of unknown sensitive literals. Continue independent long-run steps when another step is blocked. Preserve the previous generated production runtime on preparation failure and update audited npm dependencies.
-- This is a source candidate, not a release or installed-version claim. Upgrade-resume regressions and the remaining release acceptance are tracked in the development plan.
+- Honor the running-root snapshot during upgrade handoff, including an empty snapshot; retain legacy-only compatibility.
+- Prefer the pinned Windows-MCP cache during normal startup, with a bounded online dependency-preparation fallback only when the cache is unavailable. Preserve existing explicit offline preferences and authorization.
+- Report incomplete lexical search coverage and distinguish protected-path, content-review and missing-search-backend errors. Preserve ordinary structured output while safely bounding pathological nesting.
+- Isolate cross-platform smoke fixtures from repository module scope and verify actual workspace aliases and client isolation. Keep the full original regression suite.
+- Scope: existing path and content admission, authentication, permissions, and credential protection are retained. General public-template admission improvements and further architectural work are not included. See the development plan for pending work; release and installation status are evidenced separately.
 
 ## 0.9.3 (2026-10-20) — Windows control root diagnostics
 
