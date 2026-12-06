@@ -26,8 +26,10 @@ export interface Workspace {
   openedAt: string;
 }
 
+export type CodexProErrorCode = "protected_path" | "content_review_required" | "search_backend_unavailable";
+
 export class CodexProError extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly code?: CodexProErrorCode) {
     super(message);
     this.name = "CodexProError";
   }
@@ -182,7 +184,7 @@ export class PathGuard {
 
   assertNotBlocked(relPath: string): void {
     if (this.isBlockedRelativePath(relPath)) {
-      throw new CodexProError(`Path is blocked by safety rules: ${relPath}`);
+      throw new CodexProError(`Path is blocked by safety rules: ${relPath}`, "protected_path");
     }
   }
 

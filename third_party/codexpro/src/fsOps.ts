@@ -413,7 +413,7 @@ export async function writeTextFile(
   }
   const finding = firstSourceSecretFinding(content, resolved.absPath);
   if (finding) {
-    throw new CodexProError(`Secret-looking content is blocked from write. Rule: ${finding.rule}; line: ${finding.line}. Review the source locally.`);
+    throw new CodexProError(`Secret-looking content is blocked from write. Rule: ${finding.rule}; line: ${finding.line}. Review the source locally.`, "content_review_required");
   }
 
   const releaseWriteLock = await acquireFileWriteLock(resolved.absPath);
@@ -492,7 +492,7 @@ export async function editTextFile(
     }
     const finding = firstSourceSecretFinding(after, resolved.absPath);
     if (finding) {
-      throw new CodexProError(`Secret-looking content is blocked from edit. Rule: ${finding.rule}; line: ${finding.line}. Review the source locally.`);
+      throw new CodexProError(`Secret-looking content is blocked from edit. Rule: ${finding.rule}; line: ${finding.line}. Review the source locally.`, "content_review_required");
     }
 
     const diff = makeUnifiedDiff(before, after, resolved.relPath);

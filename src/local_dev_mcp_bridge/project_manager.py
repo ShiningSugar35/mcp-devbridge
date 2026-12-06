@@ -197,7 +197,9 @@ class ProjectUnit:
                         f"Windows-MCP 启动失败：{type(exc).__name__}: {exc}"
                     )
             else:
-                if not was_running and self.windows.state == EngineState.STARTING:
+                # A fast cache miss can exit before the readiness waiter starts.
+                # The waiter owns the terminal diagnostic and bounded fallback.
+                if not was_running:
                     threading.Thread(
                         target=self.windows.wait_ready,
                         kwargs={"timeout_seconds": WINDOWS_START_TIMEOUT_SECONDS},

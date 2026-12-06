@@ -183,6 +183,10 @@ class BaseEngineProcess:
         """Return the child exit code after termination, else ``None``."""
         return self._proc.poll()
 
+    def drain_output(self, timeout_seconds: float) -> None:
+        """Let the output reader consume the terminal diagnostic, within budget."""
+        self._reader.join(timeout=max(0.0, timeout_seconds))
+
     def record_event(self, message: str) -> None:
         """Append one timestamped lifecycle event to memory and the process log."""
         safe = redact_line(message.rstrip(), self.secrets)
@@ -646,6 +650,7 @@ class WindowsBridgeManager(EngineManager):
         self.port = port
         self.timeout = timeout_seconds
         self._lifecycle_lock = threading.RLock()
+        self._cache_first = False
 
     def start(self, token: str, extra_env: dict[str, str] | None = None) -> None:
         with self._lifecycle_lock:
@@ -676,12 +681,17 @@ class WindowsBridgeManager(EngineManager):
                 "PYTHONIOENCODING": "utf-8",
                 **(extra_env or {}),
             }
+            # Preserve an explicitly configured uv offline preference.
+            self._cache_first = "UV_OFFLINE" not in env and "UV_OFFLINE" not in os.environ
+            if self._cache_first:
+                env["UV_OFFLINE"] = "1"
             self._set_state(EngineState.STARTING)
             self.log_dir.mkdir(parents=True, exist_ok=True)
             self._spawn(cmd, env, (token,), self.log_dir / "windows_mcp.log")
 
     def _fail(self, message: str) -> None:
         with self._lifecycle_lock:
+            self._cache_first = False
             self._set_state(EngineState.ERROR, message)
             proc = self._proc
             if proc is None:
@@ -714,11 +724,41 @@ class WindowsBridgeManager(EngineManager):
                 if self._proc is not expected_proc:
                     return False
                 if not expected_proc.is_running:
+                    # Retry online only for uv's confirmed offline resolution
+                    # failure, not an application error or an occupied port.
+                    remaining = deadline - time.monotonic()
+                    if (
+                        remaining > 0
+                        and self._cache_first
+                        and expected_proc.returncode == 1
+                    ):
+                        expected_proc.drain_output(min(0.5, remaining))
+                        diagnostic = expected_proc.log.tail(40)
+                        missing = (
+                            "No solution found when resolving tool dependencies" in diagnostic
+                            and "Packages were unavailable because the network was disabled" in diagnostic
+                        )
+                        if missing and not port_listening(self.port) and time.monotonic() < deadline:
+                            expected_proc.record_event("windows_cache_miss: preparing pinned dependency online once")
+                            self._cache_first = False
+                            env = dict(expected_proc.env or {})
+                            env.pop("UV_OFFLINE", None)
+                            self._set_state(EngineState.STARTING)
+                            try:
+                                expected_proc = self._spawn(
+                                    expected_proc.cmd, env, expected_proc.secrets,
+                                    self.log_dir / "windows_mcp.log",
+                                )
+                            except Exception as exc:
+                                self._fail(f"Windows-MCP 依赖准备失败：{type(exc).__name__}。")
+                                return False
+                            continue
                     self._fail("Windows-MCP 进程提前退出。")
                     return False
             if port_listening(self.port):
                 with self._lifecycle_lock:
                     if self._proc is expected_proc:
+                        self._cache_first = False
                         self._set_state(EngineState.READY)
                         return True
                     return False
@@ -730,6 +770,7 @@ class WindowsBridgeManager(EngineManager):
 
     def stop(self, timeout_seconds: float = 8.0) -> None:
         with self._lifecycle_lock:
+            self._cache_first = False
             self._set_state(EngineState.STOPPING)
             proc = self._proc
             if proc is not None:

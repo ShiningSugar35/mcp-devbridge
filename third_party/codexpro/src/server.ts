@@ -255,10 +255,11 @@ function longRunTransportSummary(state: LongRunState, observations: LongRunTaskO
 }
 
 function errorResult(error: unknown): any {
+  const message = errorText(error);
   return {
     isError: true,
-    content: [{ type: "text", text: errorText(error) }],
-    structuredContent: { error: errorText(error) }
+    content: [{ type: "text", text: message }],
+    structuredContent: { error: message, ...(error instanceof CodexProError && error.code ? { error_code: error.code } : {}) }
   };
 }
 
@@ -915,7 +916,7 @@ async function applyWorkspacePatch(
   }
   const finding = firstSecretFinding(patch);
   if (finding) {
-    throw new CodexProError(`Secret-looking content is blocked from apply_patch. Rule: ${finding.rule}; patch line: ${finding.line}. Review the source locally.`);
+    throw new CodexProError(`Secret-looking content is blocked from apply_patch. Rule: ${finding.rule}; patch line: ${finding.line}. Review the source locally.`, "content_review_required");
   }
   if (patchHasSymlinkMode(patch)) {
     throw new CodexProError("Symlink patches are blocked from apply_patch.");

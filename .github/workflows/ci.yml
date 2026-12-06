@@ -50,7 +50,7 @@ jobs:
 
       - name: CodexPro full smoke on Windows
         working-directory: third_party/codexpro
-        run: npm run smoke
+        run: npm run smoke:isolated
 
       - name: Verify PowerShell script syntax
         shell: powershell
@@ -127,7 +127,7 @@ jobs:
 
       - name: CodexPro full smoke on Linux bash
         working-directory: third_party/codexpro
-        run: npm run smoke
+        run: npm run smoke:isolated
 
       - name: Verify Linux private runtimes
         run: |

@@ -150,19 +150,22 @@ async function runRipgrep(config: CodexProConfig, guard: PathGuard, workspace: W
 
 async function runNodeSearch(config: CodexProConfig, guard: PathGuard, workspace: Workspace,
   options: SearchOptions, signal: AbortSignal, result: SearchResult): Promise<void> {
-  if (options.regex) throw new CodexProError("regex search requires ripgrep. Install rg or retry with regex=false.");
+  if (options.regex) throw new CodexProError("regex search requires ripgrep. Install rg or retry with regex=false.", "search_backend_unavailable");
   const scanBytes = textScanByteLimit(config);
   let visibleMatches = 0;
+  let unreadableFiles = 0;
+  let oversizedFiles = 0;
+  const directoryWarnings: string[] = [];
   const files = await listFiles(guard, workspace, {
     root: options.root, glob: options.glob, includeHidden: options.includeHidden,
-    maxFiles: 20_000, signal,
+    maxFiles: 20_000, signal, warnings: directoryWarnings,
     onFile: async (rel) => {
       signal.throwIfAborted();
       const resolved = guard.resolve(workspace, rel);
       try {
         const stat = await fsp.stat(resolved.absPath);
         signal.throwIfAborted();
-        if (stat.size > scanBytes) return true;
+        if (stat.size > scanBytes) { oversizedFiles += 1; return true; }
         const buffer = await fsp.readFile(resolved.absPath, { signal });
         signal.throwIfAborted();
         if (buffer.includes(0)) return true;
@@ -176,11 +179,18 @@ async function runNodeSearch(config: CodexProConfig, guard: PathGuard, workspace
         }
       } catch {
         signal.throwIfAborted();
-        // Skip unreadable files, but never swallow cancellation.
+        // Skip unreadable files, but never silently claim full coverage.
+        unreadableFiles += 1;
       }
       return visibleMatches <= options.maxResults;
     }
   });
+  if (directoryWarnings.length || unreadableFiles || oversizedFiles) {
+    result.truncated = true;
+    if (directoryWarnings.length) result.warnings?.push(`Node search skipped ${directoryWarnings.length === 100 ? "at least " : ""}${directoryWarnings.length} unreadable director${directoryWarnings.length === 1 ? "y" : "ies"}.`);
+    if (unreadableFiles) result.warnings?.push(`Node search skipped ${unreadableFiles} unreadable file(s).`);
+    if (oversizedFiles) result.warnings?.push(`Node search skipped ${oversizedFiles} file(s) above the text scan byte limit.`);
+  }
   if (files.length >= 20_000) {
     result.truncated = true;
     result.warnings?.push("Node search reached the 20000-file enumeration limit; narrow path/glob for complete coverage.");
@@ -227,7 +237,7 @@ export async function searchWorkspace(config: CodexProConfig, guard: PathGuard, 
   const work = (async () => {
     const hasRg = await commandExists("rg", signal);
     signal.throwIfAborted();
-    if (!hasRg && options.regex) throw new CodexProError("regex search requires ripgrep. Install rg or retry with regex=false.");
+    if (!hasRg && options.regex) throw new CodexProError("regex search requires ripgrep. Install rg or retry with regex=false.", "search_backend_unavailable");
     const lexical = hasRg ? runRipgrep(config, guard, workspace, options, signal, result) : runNodeSearch(config, guard, workspace, options, signal, result);
     const structured = (async () => {
       if (!structuredRequested) return;
